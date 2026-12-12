@@ -1,15 +1,33 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getStore } from '@netlify/blobs';
+import { fetch as undiciFetch } from 'undici';
 import { guardRequest } from '@/lib/api-guard';
 import { usernameFromCookieHeader } from '@/lib/auth';
 import type { HistoryEntry, ProgressEntry } from '@/lib/db';
 
 export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 const STORE_NAME = 'libretv-user-sync';
 const MAX_HISTORY = 100;
 const MAX_PROGRESS = 300;
+const BLOB_TIMEOUT_MS = 8000;
+
+function getSyncStore() {
+  return getStore({
+    name: STORE_NAME,
+    consistency: 'strong',
+    fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), BLOB_TIMEOUT_MS);
+      const opts = { ...(init || {}), signal: ctrl.signal } as Parameters<typeof undiciFetch>[1];
+      return undiciFetch(input as Parameters<typeof undiciFetch>[0], opts).finally(() =>
+        clearTimeout(timer)
+      ) as unknown as Promise<Response>;
+    }) as typeof fetch,
+  });
+}
 
 interface SyncPayload {
   history: HistoryEntry[];
@@ -93,9 +111,9 @@ function mergeProgress(a: ProgressEntry[], b: ProgressEntry[]): ProgressEntry[] 
     .slice(0, MAX_PROGRESS);
 }
 
-async function readCloud(username: string): Promise<{ available: boolean; data: SyncPayload }> {
+async function readCloud(username: string): Promise<{ available: boolean; error?: string; data: SyncPayload }> {
   try {
-    const store = getStore(STORE_NAME);
+    const store = getSyncStore();
     const raw = (await store.get(userBlobKey(username), { type: 'json' })) as Partial<SyncPayload> | null;
     if (!raw) {
       return { available: true, data: { history: [], progress: [], updatedAt: 0 } };
@@ -108,18 +126,22 @@ async function readCloud(username: string): Promise<{ available: boolean; data: 
         updatedAt: Number.isFinite(raw.updatedAt) ? Number(raw.updatedAt) : 0,
       },
     };
-  } catch {
-    return { available: false, data: { history: [], progress: [], updatedAt: 0 } };
+  } catch (err) {
+    return {
+      available: false,
+      error: err instanceof Error ? err.message : String(err),
+      data: { history: [], progress: [], updatedAt: 0 },
+    };
   }
 }
 
-async function writeCloud(username: string, data: SyncPayload): Promise<boolean> {
+async function writeCloud(username: string, data: SyncPayload): Promise<{ ok: boolean; error?: string }> {
   try {
-    const store = getStore(STORE_NAME);
+    const store = getSyncStore();
     await store.setJSON(userBlobKey(username), data);
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -135,6 +157,7 @@ export async function GET(req: Request) {
   const res = await readCloud(username);
   return NextResponse.json({
     synced: res.available,
+    ...(res.error ? { reason: res.error } : {}),
     username,
     ...res.data,
   });
@@ -164,7 +187,7 @@ export async function POST(req: Request) {
   if (!existing.available) {
     return NextResponse.json({
       synced: false,
-      reason: 'blobs-unavailable',
+      reason: existing.error || 'blobs-unavailable',
       history: incomingHistory,
       progress: incomingProgress,
       updatedAt: Date.now(),
@@ -184,9 +207,10 @@ export async function POST(req: Request) {
           updatedAt: Date.now(),
         };
 
-  const ok = await writeCloud(username, nextData);
+  const wr = await writeCloud(username, nextData);
   return NextResponse.json({
-    synced: ok,
+    synced: wr.ok,
+    ...(wr.error ? { reason: wr.error } : {}),
     username,
     ...nextData,
   });
