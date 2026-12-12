@@ -18,6 +18,8 @@ import {
 } from '@/lib/db';
 import { buildWatchUrl, cn, formatRelativeTime, formatTime } from '@/lib/utils';
 import { useToast } from './toast';
+import { useAuth } from './auth';
+import { syncHistoryNow } from '@/lib/history-sync';
 import { resolveSource, useAppStore } from '@/lib/store';
 
 /**
@@ -36,13 +38,22 @@ export function HistoryPanel({ open, onClose }: { open: boolean; onClose: () => 
     [open]
   );
   const { toast } = useToast();
+  const { username, openLogin } = useAuth();
   const [confirmClear, setConfirmClear] = useState(false);
   const [query, setQuery] = useState('');
+  const [syncing, setSyncing] = useState(false);
 
-  // 关闭后重置搜索词：下次打开回到完整列表，不残留上次的过滤状态
+  // 打开抽屉时自动向云端拉取/合并最新记录；关闭后重置搜索词
   useEffect(() => {
-    if (!open) setQuery('');
-  }, [open]);
+    if (!open) {
+      setQuery('');
+      return;
+    }
+    if (username) {
+      setSyncing(true);
+      void syncHistoryNow().finally(() => setSyncing(false));
+    }
+  }, [open, username]);
 
   const keyword = query.trim().toLowerCase();
   const visible = useMemo(() => {
@@ -59,42 +70,80 @@ export function HistoryPanel({ open, onClose }: { open: boolean; onClose: () => 
       onClose={onClose}
       title="观看历史"
       width="max-w-lg"
-      // 搜索框放在固定副标题栏：历史较长时滚动列表仍可随时改关键字
+      // 顶部栏：云同步账号状态 + 搜索框
       subheader={
-        total > 0 ? (
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Icon
-                name="search"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-faint pointer-events-none"
-              />
-              <input
-                type="text"
-                className="w-full h-9 pl-8 pr-8 rounded-lg border border-line bg-chip text-sm text-content placeholder:text-faint focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/40"
-                placeholder="搜索观看历史..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="搜索观看历史"
-              />
-              {query && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-lg bg-chip border border-line">
+            <span className="text-muted truncate">
+              {username ? (
+                <>
+                  云同步账号：<strong className="text-content">{username}</strong>
+                  {syncing && <span className="ml-1.5 text-faint">同步中...</span>}
+                </>
+              ) : (
+                '当前仅本机保存（未绑定同步账号）'
+              )}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {username && (
                 <button
                   type="button"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
-                  onClick={() => setQuery('')}
-                  aria-label="清空搜索"
+                  disabled={syncing}
+                  className="px-2 py-0.5 rounded text-accent hover:bg-hover transition-colors disabled:opacity-50"
+                  onClick={() => {
+                    setSyncing(true);
+                    void syncHistoryNow()
+                      .then((ok) => toast(ok ? '已同步云端历史' : '云端同步暂不可用', ok ? 'success' : 'info'))
+                      .finally(() => setSyncing(false));
+                  }}
                 >
-                  <Icon name="close" className="w-3.5 h-3.5" />
+                  同步
                 </button>
               )}
+              <button
+                type="button"
+                className="px-2 py-0.5 rounded text-content hover:bg-hover transition-colors"
+                onClick={openLogin}
+              >
+                {username ? '切换账号' : '登录同步'}
+              </button>
             </div>
-            <button
-              className="shrink-0 px-2 py-1.5 rounded-md text-xs text-faint hover:text-danger hover:bg-hover transition-colors"
-              onClick={() => setConfirmClear(true)}
-            >
-              清空历史
-            </button>
           </div>
-        ) : undefined
+          {total > 0 && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Icon
+                  name="search"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-faint pointer-events-none"
+                />
+                <input
+                  type="text"
+                  className="w-full h-9 pl-8 pr-8 rounded-lg border border-line bg-chip text-sm text-content placeholder:text-faint focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/40"
+                  placeholder="搜索观看历史..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="搜索观看历史"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
+                    onClick={() => setQuery('')}
+                    aria-label="清空搜索"
+                  >
+                    <Icon name="close" className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                className="shrink-0 px-2 py-1.5 rounded-md text-xs text-faint hover:text-danger hover:bg-hover transition-colors"
+                onClick={() => setConfirmClear(true)}
+              >
+                清空历史
+              </button>
+            </div>
+          )}
+        </div>
       }
     >
       {!history ? (

@@ -3,6 +3,7 @@ import type { SourceConfig } from './types';
 // 仅类型引入：store.ts 运行时会引用本模块，反向只取类型不会形成运行时循环
 import type { LiveProbeEntry } from './store';
 import { PERSIST_KEY, flushPendingPersist } from './persist-storage';
+import { scheduleCloudPush } from './history-sync';
 
 /**
  * IndexedDB 持久化（替代旧版 localStorage 数据库）：
@@ -123,6 +124,7 @@ export async function upsertHistory(entry: Omit<HistoryEntry, 'id'>): Promise<vo
     const oldest = await db.history.orderBy('timestamp').limit(count - MAX_HISTORY).toArray();
     await db.history.bulkDelete(oldest.map((o) => o.id));
   }
+  scheduleCloudPush('merge');
 }
 
 export async function updateHistoryProgress(
@@ -140,15 +142,18 @@ export async function updateHistoryProgress(
     duration,
     timestamp: Date.now(),
   });
+  scheduleCloudPush('merge');
 }
 
 export async function removeHistory(sourceKey: string, vodId: string): Promise<void> {
   await db.history.delete(`${sourceKey}_${vodId}`);
+  scheduleCloudPush('replace');
 }
 
 export async function clearAllHistory(): Promise<void> {
   // 一并清进度表：否则从历史重新打开时可能取到已清空的旧进度
   await Promise.all([db.history.clear(), db.progress.clear()]);
+  scheduleCloudPush('replace');
 }
 
 export function progressKeyOf(sourceKey: string, vodId: string, episodeIndex: number): string {
@@ -163,6 +168,7 @@ export async function saveProgress(sourceKey: string, vodId: string, episodeInde
     duration,
     updatedAt: Date.now(),
   });
+  scheduleCloudPush('merge');
 }
 
 export async function clearProgress(sourceKey: string, vodId: string, episodeIndex: number): Promise<void> {
