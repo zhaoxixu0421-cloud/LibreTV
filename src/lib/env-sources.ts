@@ -11,6 +11,18 @@ const EXTRA_VERIFIED_SOURCES: Array<{ name: string; url: string }> = [
   { name: '天涯资源', url: 'https://tyyszy.com/api.php/provide/vod' },
   { name: 'iKun资源', url: 'https://ikunzyapi.com/api.php/provide/vod' },
   { name: 'U酷资源', url: 'https://api.ukuapi88.com/api.php/provide/vod' },
+  { name: '茅台资源', url: 'https://caiji.maotaizy.cc/api.php/provide/vod/from/mtm3u8/at/josn' },
+  { name: '牛牛资源', url: 'https://api.niuniuzy.me/api.php/provide/vod' },
+  { name: '闪电资源', url: 'https://sdzyapi.com/api.php/provide/vod' },
+  { name: '丫丫资源', url: 'https://cj.yayazy.net/api.php/provide/vod' },
+  { name: '新浪资源', url: 'https://api.xinlangapi.com/xinlangapi.php/provide/vod/from/xlm3u8' },
+  { name: '豪华资源', url: 'https://hhzyapi.com/api.php/provide/vod' },
+  { name: '虎牙资源', url: 'https://www.huyaapi.com/api.php/provide/vod' },
+  { name: '优质资源', url: 'https://api.1080zyku.com/inc/apijson.php' },
+  { name: '樱花资源', url: 'https://m3u8.apiyhzy.com/api.php/provide/vod' },
+  { name: '如意资源', url: 'https://cj.rycjapi.com/api.php/provide/vod/from/rym3u8' },
+  { name: '爱奇艺资源', url: 'https://iqiyizyapi.com/api.php/provide/vod' },
+  { name: '百度资源', url: 'https://api.apibdzy.com/api.php/provide/vod' },
 ];
 
 /**
